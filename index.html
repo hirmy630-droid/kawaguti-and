@@ -317,7 +317,7 @@
         .number-wheel {
             height: 260px;
             overflow-y: auto;
-            scroll-snap-type: y mandatory;
+            scroll-snap-type: y proximity;
             -webkit-overflow-scrolling: touch;
             scrollbar-width: none;
             padding: 104px 0;
@@ -333,6 +333,8 @@
             white-space: nowrap;
             scroll-snap-align: center;
             cursor: pointer;
+            transition: opacity 0.12s linear, transform 0.12s linear;
+            will-change: transform, opacity;
         }
         .number-option.selected { color: var(--ios-orange); font-weight: 800; }
 
@@ -745,11 +747,12 @@
         }
     }
 
-    // 番号ごとの標準寸法（縦エルボの柱寸+足／横エルボの柱寸法）
+    // 番号ごとの標準寸法（縦エルボの柱寸+足／横エルボの柱寸法／ドレン下のH下端）
     function standardDims(num) {
         const n = parseInt(num, 10);
-        if ((n >= 1 && n <= 13) || n === 20) return { vertical: '340', horizontal: '200' };
-        if (n >= 14 && n <= 19) return { vertical: '390', horizontal: '250' };
+        if ((n >= 1 && n <= 13) || n === 20) return { vertical: '340', horizontal: '200', drain: '425' };
+        if (n >= 14 && n <= 18) return { vertical: '390', horizontal: '250', drain: '470' };
+        if (n === 19) return { vertical: '390', horizontal: '250', drain: '425' };
         return null; // 21・22番は未指定（自動入力しない）
     }
 
@@ -778,14 +781,20 @@
             item.textContent = dims
                 ? `${i}番=縦${dims.vertical} 横${dims.horizontal}`
                 : `${i}番`;
-            item.onclick = () => scrollWheelTo(i, true);
+            item.onclick = () => { pendingNumber = String(i); confirmNumber(); };
             wheel.appendChild(item);
         }
-        wheel.onscroll = () => {
-            const idx = Math.max(0, Math.min(21, Math.round(wheel.scrollTop / WHEEL_ITEM_H)));
-            pendingNumber = String(idx + 1);
-            updateWheelStyles();
-        };
+        let wheelTicking = false;
+        wheel.addEventListener('scroll', () => {
+            if (wheelTicking) return;
+            wheelTicking = true;
+            requestAnimationFrame(() => {
+                wheelTicking = false;
+                const idx = Math.max(0, Math.min(21, Math.round(wheel.scrollTop / WHEEL_ITEM_H)));
+                pendingNumber = String(idx + 1);
+                updateWheelStyles();
+            });
+        }, { passive: true });
         updateNumberDisplays();
         updateWheelStyles();
     }
@@ -852,6 +861,7 @@
         if (!dims) return;
         numberData[num]['elbow-plus-90'] = dims.vertical;
         numberData[num]['elbow-plus-extra'] = dims.horizontal;
+        numberData[num]['cheese-input'] = dims.drain;
     }
 
     let inputSaveWarned = false;
@@ -877,7 +887,7 @@
         if (standardDims(newNum)) {
             applyStandardDims(newNum);
         } else {
-            const fieldsToInherit = ['elbow-plus-90', 'elbow-plus-extra'];
+            const fieldsToInherit = ['elbow-plus-90', 'elbow-plus-extra', 'cheese-input'];
             fieldsToInherit.forEach(field => {
                 if (numberData[newNum][field] === '') {
                     numberData[newNum][field] = numberData[oldNum][field];
