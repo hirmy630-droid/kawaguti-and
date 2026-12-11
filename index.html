@@ -2,9 +2,8 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>川口立駐</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <style>
         :root {
             --ios-bg: #000000;
@@ -20,6 +19,10 @@
             --unfocused-border: #444446;
         }
 
+        button, input, select { font: inherit; color: inherit; }
+        button { cursor: pointer; }
+        svg { display: block; vertical-align: middle; }
+        body, button, .calc-cell { touch-action: manipulation; }
         * {
             box-sizing: border-box;
             -webkit-text-size-adjust: 100%;
@@ -555,6 +558,7 @@
     const storageKeyData = 'kyowa_unified_data_v42';
     const storageKeyHist = 'kyowa_unified_hist_v42';
     const lastTabKey = 'kyowa_last_tab_unified';
+    const lastNumberKey = 'kyowa_last_number_unified';
     
     // データ管理
     let currentNumber = '1';
@@ -570,13 +574,45 @@
         };
     }
 
-    // ローカルストレージからデータ読み込み
+    // ローカルストレージからデータ読み込み（欠けた番号・項目は初期値で補う）
     try {
         const savedData = JSON.parse(localStorage.getItem(storageKeyData));
-        if (savedData && savedData['1']) {
-            numberData = savedData;
+        if (savedData && typeof savedData === 'object') {
+            for (let i = 1; i <= 22; i++) {
+                const saved = savedData[i.toString()];
+                if (saved && typeof saved === 'object') {
+                    Object.keys(numberData[i.toString()]).forEach(key => {
+                        const v = saved[key];
+                        if (v !== undefined && v !== null) {
+                            numberData[i.toString()][key] = String(v);
+                        }
+                    });
+                }
+            }
         }
     } catch(e) {}
+
+    // 前回の番号を復元
+    try {
+        const savedNumber = parseInt(localStorage.getItem(lastNumberKey), 10);
+        if (savedNumber >= 1 && savedNumber <= 22) {
+            currentNumber = savedNumber.toString();
+        }
+    } catch(e) {}
+
+    // 吊金具は全番号共通（番号を変えても0に戻らない）
+    let commonCheesePlus = numberData[currentNumber]['cheese-plus'] || '';
+    if (!commonCheesePlus) {
+        for (let i = 1; i <= 22; i++) {
+            if (numberData[i.toString()]['cheese-plus']) {
+                commonCheesePlus = numberData[i.toString()]['cheese-plus'];
+                break;
+            }
+        }
+    }
+    for (let i = 1; i <= 22; i++) {
+        numberData[i.toString()]['cheese-plus'] = commonCheesePlus;
+    }
 
     // プレースホルダーの初期表示文字列
     const placeholders = {
@@ -588,10 +624,37 @@
         'cheese-plus': '0'
     };
 
+    let historyIdCounter = 0;
+    function makeHistoryId() {
+        return Date.now() * 1000 + (historyIdCounter++ % 1000);
+    }
+
     let histories = [];
     try {
-        histories = JSON.parse(localStorage.getItem(storageKeyHist)) || [];
+        const parsed = JSON.parse(localStorage.getItem(storageKeyHist));
+        if (Array.isArray(parsed)) {
+            const seenIds = new Set();
+            histories = parsed
+                .filter(h => h && typeof h === 'object')
+                .map(h => {
+                    if (typeof h.id !== 'number' || seenIds.has(h.id)) {
+                        h.id = makeHistoryId();
+                    }
+                    seenIds.add(h.id);
+                    return h;
+                });
+        }
     } catch(e) {}
+
+    // 履歴の保存。失敗したらfalse（「保存しました」と嘘をつかないため）
+    function persistHistories() {
+        try {
+            localStorage.setItem(storageKeyHist, JSON.stringify(histories));
+            return true;
+        } catch(e) {
+            return false;
+        }
+    }
 
     const keypadLayout = `
         <button class="key-btn" onclick="pressKey('7')">7</button>
@@ -622,18 +685,20 @@
     function syncAndCalc(newNum) {
         let oldNum = currentNumber;
         currentNumber = newNum;
+        try { localStorage.setItem(lastNumberKey, newNum); } catch(e) {}
         
         document.getElementById('elbow-size').value = newNum;
         document.getElementById('elbow-plus-size').value = newNum;
         document.getElementById('cheese-size').value = newNum;
         
         // 未入力の補助フィールドを引き継ぐ
-        const fieldsToInherit = ['elbow-plus-90', 'elbow-plus-extra', 'cheese-plus'];
+        const fieldsToInherit = ['elbow-plus-90', 'elbow-plus-extra'];
         fieldsToInherit.forEach(field => {
             if (numberData[newNum][field] === '') {
                 numberData[newNum][field] = numberData[oldNum][field];
             }
         });
+        numberData[newNum]['cheese-plus'] = commonCheesePlus;
         
         try { localStorage.setItem(storageKeyData, JSON.stringify(numberData)); } catch(e) {}
         
@@ -674,15 +739,21 @@
         } else if (key === 'enter') {
             return;
         } else {
-            if (isOverwriteMode) { 
-                val = key; 
-                isOverwriteMode = false; 
-            } else { 
-                val = (val === '0') ? key : val + key; 
+            if (isOverwriteMode) {
+                val = key === '00' ? '0' : key;
+                isOverwriteMode = false;
+            } else if (val.replace(/[^0-9]/g, '').length + key.length <= 6) {
+                val = (val === '0' || val === '') ? (key === '00' ? '0' : key) : val + key;
             }
         }
         
         numberData[currentNumber][focusedInputId] = val;
+        if (focusedInputId === 'cheese-plus') {
+            commonCheesePlus = val;
+            for (let i = 1; i <= 22; i++) {
+                numberData[i.toString()]['cheese-plus'] = val;
+            }
+        }
         updateDisplay(focusedInputId, val);
         recalcAll();
         
@@ -710,8 +781,12 @@
 
     function formatNum(num) {
         if (!num && num !== 0) return "";
-        const parts = num.toString().split(".");
-        parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        const n = Number(String(num).replace(/,/g, ''));
+        if (!isFinite(n)) return "";
+        const parts = String(num).replace(/,/g, '').split(".");
+        const sign = parts[0].startsWith('-') ? '-' : '';
+        const intPart = parts[0].replace('-', '').replace(/^0+(?=\d)/, '');
+        parts[0] = sign + intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
         return parts.join(".");
     }
 
@@ -816,63 +891,88 @@
 
     function saveHistory() {
         recalcAll();
-        
-        saveTabHistory('90', '芯-柱', 'elbow-input-90', 'elbow-result-val');
-        saveTabHistory('elbow-plus', '芯-柱', 'elbow-plus-input', 'elbow-plus-result-val');
-        saveTabHistory('cheese', 'ドレン下', 'cheese-input', 'cheese-result-val');
-        
-        const unlockedCount = histories.filter(h => !h.locked).length;
-        if (unlockedCount > 36) {
-            const unlocked = histories.filter(h => !h.locked);
-            const toRemove = unlocked.slice(0, unlockedCount - 36);
-            toRemove.forEach(r => {
-                const idx = histories.findIndex(x => x.id === r.id);
-                if (idx > -1) histories.splice(idx, 1);
-            });
-        }
-        
-        try { localStorage.setItem(storageKeyHist, JSON.stringify(histories)); } catch(e) {}
-        
-        renderHistory();
-        showToast("保存しました");
-        isOverwriteMode = true;
-    }
 
-    function saveTabHistory(tabMode, labelText, mainInputId, resultId) {
-        let c = numberData[currentNumber][mainInputId] || '';
-        let valStr = c ? formatNum(c) : ''; 
-        
-        let resText = '';
-        if (c && c !== '0') {
-            resText = document.getElementById(resultId).innerText;
-        }
-
-        const mainLabel = valStr ? `${labelText}:${valStr}` : labelText;
-
-        histories.push({
-            id: Date.now() + Math.random(),
-            mode: tabMode,
-            num: currentNumber,
-            inputStr: mainLabel,
-            result: resText,
-            locked: false
+        const prevHistories = histories.slice();
+        const tabs = [
+            { mode: '90', label: '芯-柱', mainId: 'elbow-input-90', resultId: 'elbow-result-val' },
+            { mode: 'elbow-plus', label: '芯-柱', mainId: 'elbow-plus-input', resultId: 'elbow-plus-result-val' },
+            { mode: 'cheese', label: 'ドレン下', mainId: 'cheese-input', resultId: 'cheese-result-val' }
+        ].filter(t => {
+            const c = numberData[currentNumber][t.mainId];
+            return c && c !== '0';
         });
+
+        if (tabs.length === 0) {
+            showToast("入力がありません");
+            return;
+        }
+
+        // 未ロックは最大36件。古い未ロックから消して空きを作る（保存したばかりの分は消さない）
+        while (histories.filter(h => !h.locked).length + tabs.length > 36) {
+            const idx = histories.findIndex(h => !h.locked);
+            if (idx === -1) break;
+            histories.splice(idx, 1);
+        }
+
+        const now = new Date();
+        const dateStr = `${now.getMonth() + 1}/${now.getDate()}`;
+        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        tabs.forEach(t => {
+            histories.push({
+                id: makeHistoryId(),
+                mode: t.mode,
+                num: currentNumber,
+                inputStr: `${t.label}:${formatNum(numberData[currentNumber][t.mainId])}`,
+                result: document.getElementById(t.resultId).innerText,
+                date: dateStr,
+                time: timeStr,
+                locked: false
+            });
+        });
+
+        if (!persistHistories()) {
+            histories = prevHistories;
+            renderHistory();
+            showToast("保存できませんでした");
+            return;
+        }
+
+        renderHistory();
+        showToast(`保存しました（${tabs.length}件）`);
+        isOverwriteMode = true;
     }
 
     function toggleLock(id) {
         const h = histories.find(x => x.id === id);
-        if (h) { 
-            h.locked = !h.locked; 
-            try { localStorage.setItem(storageKeyHist, JSON.stringify(histories)); } catch(e) {}
-            renderHistory(); 
+        if (h) {
+            h.locked = !h.locked;
+            if (!persistHistories()) {
+                h.locked = !h.locked;
+                showToast("保存できませんでした");
+            }
+            renderHistory();
         }
     }
 
     function deleteHistoryItem(id) {
+        const item = histories.find(h => h.id === id);
+        if (!item) return;
+        if (!confirm(`履歴を削除しますか？\n番号${item.num} / ${item.inputStr} 切寸法${item.result || ''}mm`)) return;
+        const prevHistories = histories;
         histories = histories.filter(h => h.id !== id);
-        try { localStorage.setItem(storageKeyHist, JSON.stringify(histories)); } catch(e) {}
+        if (!persistHistories()) {
+            histories = prevHistories;
+            showToast("削除できませんでした");
+            return;
+        }
         renderHistory();
         showToast("削除しました");
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function renderHistory() {
@@ -895,9 +995,10 @@
                 </button>
                 <div class="flex-1">
                     <div class="text-[15px] font-bold text-[var(--ios-silver)] mb-0.5">
-                        <span class="text-orange-500">${h.num}</span> / ${h.inputStr}
+                        <span class="text-orange-500">${escapeHtml(h.num)}</span> / ${escapeHtml(h.inputStr)}
+                        <span class="text-xs text-zinc-500">${escapeHtml([h.date, h.time].filter(Boolean).join(' '))}</span>
                     </div>
-                    <div class="text-xl font-bold">${h.result || '&nbsp;'}</div>
+                    <div class="text-xl font-bold">${h.result ? escapeHtml(h.result) : '&nbsp;'}</div>
                 </div>
                 ${!h.locked ? `
                 <button onclick="deleteHistoryItem(${h.id})" class="p-2 text-zinc-500">
@@ -913,8 +1014,19 @@
     }
 
     function clearHistory() {
+        const deletable = histories.filter(h => !h.locked && h.mode === currentTab).length;
+        if (deletable === 0) {
+            showToast("削除できる履歴がありません");
+            return;
+        }
+        if (!confirm(`このタブの未ロック履歴${deletable}件を削除しますか？`)) return;
+        const prevHistories = histories;
         histories = histories.filter(h => h.locked || h.mode !== currentTab);
-        try { localStorage.setItem(storageKeyHist, JSON.stringify(histories)); } catch(e) {}
+        if (!persistHistories()) {
+            histories = prevHistories;
+            showToast("削除できませんでした");
+            return;
+        }
         renderHistory();
         showToast("履歴を削除しました");
     }
@@ -933,23 +1045,31 @@
         t.style.left = '0';
         t.style.opacity = '0';
         t.style.pointerEvents = 'none';
-        document.body.appendChild(t); 
+        document.body.appendChild(t);
         t.focus();
-        t.select(); 
-        try { document.execCommand('copy'); showToast("コピーしました"); } catch(e) {}
+        t.select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch(e) {}
         document.body.removeChild(t);
+        showToast(copied ? "コピーしました" : "コピーできませんでした");
     }
 
+    let toastTimer = null;
     function showToast(msg) {
         const t = document.getElementById('toast');
         if (t) {
             t.innerText = msg; t.classList.add('show');
-            setTimeout(() => t.classList.remove('show'), 1000);
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => t.classList.remove('show'), 1000);
         }
     }
 
     window.addEventListener('load', () => {
         renderKeypad();
+        ['elbow-size', 'elbow-plus-size', 'cheese-size'].forEach(id => {
+            const sel = document.getElementById(id);
+            if (sel) sel.value = currentNumber;
+        });
         let lastTab = null;
         try { lastTab = localStorage.getItem(lastTabKey); } catch(e) {}
 
