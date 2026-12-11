@@ -287,33 +287,54 @@
         .number-panel {
             position: fixed;
             left: 12px; right: 12px;
-            top: calc(env(safe-area-inset-top) + 140px);
-            max-height: 68vh;
-            overflow-y: auto;
-            -webkit-overflow-scrolling: touch;
+            top: calc(env(safe-area-inset-top) + 150px);
             background: #1c1c1e;
             border: 1px solid #3a3a3c;
-            border-radius: 16px;
+            border-radius: 20px;
             box-shadow: 0 16px 40px rgba(0,0,0,0.6);
             z-index: 500;
-            padding: 6px;
+            overflow: hidden;
         }
-        .number-option {
+        .number-panel-header {
             display: flex; align-items: center; justify-content: space-between;
-            width: 100%;
-            padding: 13px 14px;
-            background: transparent;
-            border: none;
-            border-radius: 10px;
-            color: #ffffff;
-            font-size: 17px;
-            font-weight: 600;
-            text-align: left;
-            white-space: nowrap;
+            padding: 10px 14px 4px;
         }
-        .number-option:active { background: #333336; }
-        .number-option.selected { background: rgba(255,159,10,0.18); color: var(--ios-orange); }
-        .number-option .check { font-weight: 800; }
+        .number-panel-header .title { font-size: 15px; font-weight: 700; color: var(--label-gray); }
+        .number-panel-header button {
+            background: transparent; border: none;
+            font-size: 17px; font-weight: 700; padding: 6px 8px;
+        }
+        .number-cancel { color: var(--ios-silver-dark); }
+        .number-done { color: var(--ios-orange); }
+        .number-wheel-wrap { position: relative; }
+        .number-wheel-band {
+            position: absolute; left: 10px; right: 10px;
+            top: 104px; height: 52px;
+            background: rgba(255,255,255,0.09);
+            border-radius: 14px;
+            pointer-events: none;
+        }
+        .number-wheel {
+            height: 260px;
+            overflow-y: auto;
+            scroll-snap-type: y mandatory;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            padding: 104px 0;
+            box-sizing: border-box;
+        }
+        .number-wheel::-webkit-scrollbar { display: none; }
+        .number-option {
+            height: 52px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 24px;
+            font-weight: 600;
+            color: #ffffff;
+            white-space: nowrap;
+            scroll-snap-align: center;
+            cursor: pointer;
+        }
+        .number-option.selected { color: var(--ios-orange); font-weight: 800; }
 
         .save-btn-standalone-wrap { margin: 0 12px 12px; }
         .save-btn-standalone {
@@ -732,20 +753,65 @@
         return null; // 21・22番は未指定（自動入力しない）
     }
 
+    let pendingNumber = '1';
+    const WHEEL_ITEM_H = 52;
+
     function setupNumberOptions() {
         const panel = document.getElementById('number-panel');
         if (!panel) return;
-        panel.innerHTML = '';
+        pendingNumber = currentNumber;
+        panel.innerHTML = `
+            <div class="number-panel-header">
+                <button class="number-cancel" onclick="closeNumberPanel()">キャンセル</button>
+                <span class="title">番号を選択</span>
+                <button class="number-done" onclick="confirmNumber()">完了</button>
+            </div>
+            <div class="number-wheel-wrap">
+                <div class="number-wheel-band"></div>
+                <div class="number-wheel" id="number-wheel"></div>
+            </div>`;
+        const wheel = document.getElementById('number-wheel');
         for (let i = 1; i <= 22; i++) {
             const dims = standardDims(i);
-            const btn = document.createElement('button');
-            btn.className = 'number-option' + (String(i) === currentNumber ? ' selected' : '');
-            btn.innerHTML = `<span>${dims ? `${i}番=縦${dims.vertical} 横${dims.horizontal}` : `${i}番`}</span>`
-                + (String(i) === currentNumber ? '<span class="check">✓</span>' : '');
-            btn.onclick = () => chooseNumber(String(i));
-            panel.appendChild(btn);
+            const item = document.createElement('div');
+            item.className = 'number-option';
+            item.textContent = dims
+                ? `${i}番=縦${dims.vertical} 横${dims.horizontal}`
+                : `${i}番`;
+            item.onclick = () => scrollWheelTo(i, true);
+            wheel.appendChild(item);
         }
+        wheel.onscroll = () => {
+            const idx = Math.max(0, Math.min(21, Math.round(wheel.scrollTop / WHEEL_ITEM_H)));
+            pendingNumber = String(idx + 1);
+            updateWheelStyles();
+        };
         updateNumberDisplays();
+        updateWheelStyles();
+    }
+
+    function updateWheelStyles() {
+        const wheel = document.getElementById('number-wheel');
+        if (!wheel) return;
+        const center = parseInt(pendingNumber, 10) - 1;
+        Array.from(wheel.children).forEach((item, idx) => {
+            const dist = Math.abs(idx - center);
+            item.classList.toggle('selected', dist === 0);
+            item.style.opacity = dist === 0 ? '1' : dist === 1 ? '0.55' : dist === 2 ? '0.3' : '0.15';
+            item.style.transform = `scale(${dist === 0 ? 1 : dist === 1 ? 0.92 : 0.85})`;
+        });
+    }
+
+    function scrollWheelTo(num, smooth) {
+        const wheel = document.getElementById('number-wheel');
+        if (!wheel) return;
+        pendingNumber = String(num);
+        updateWheelStyles();
+        if (wheel.scrollTo) {
+            wheel.scrollTo({ top: (num - 1) * WHEEL_ITEM_H, behavior: smooth ? 'smooth' : 'auto' });
+        } else {
+            wheel.scrollTop = (num - 1) * WHEEL_ITEM_H;
+        }
     }
 
     function updateNumberDisplays() {
@@ -761,6 +827,7 @@
             setupNumberOptions();
             panel.classList.remove('hidden');
             document.getElementById('number-panel-backdrop').classList.remove('hidden');
+            setTimeout(() => scrollWheelTo(parseInt(currentNumber, 10), false), 0);
         } else {
             closeNumberPanel();
         }
@@ -773,7 +840,8 @@
         if (backdrop) backdrop.classList.add('hidden');
     }
 
-    function chooseNumber(num) {
+    function confirmNumber() {
+        const num = pendingNumber;
         closeNumberPanel();
         syncAndCalc(num);
     }
