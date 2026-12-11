@@ -306,7 +306,6 @@
             padding: 6px 12px;
             display: flex; align-items: center; gap: 12px;
         }
-        .history-item.is-locked { border: 1px solid var(--ios-orange); border-radius: 8px; margin-bottom: 4px; }
         .history-set-head { font-size: 15px; font-weight: 700; color: var(--ios-silver); margin-bottom: 2px; }
         .history-set-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 1px 0; }
         .history-set-type { font-size: 13px; font-weight: 700; color: var(--label-gray); white-space: nowrap; }
@@ -688,6 +687,18 @@
         }
     }
 
+    let inputSaveWarned = false;
+    function persistNumberData() {
+        try {
+            localStorage.setItem(storageKeyData, JSON.stringify(numberData));
+        } catch(e) {
+            if (!inputSaveWarned) {
+                inputSaveWarned = true;
+                showToast("入力を保存できませんでした");
+            }
+        }
+    }
+
     function syncAndCalc(newNum) {
         let oldNum = currentNumber;
         currentNumber = newNum;
@@ -706,7 +717,7 @@
         });
         numberData[newNum]['cheese-plus'] = commonCheesePlus;
         
-        try { localStorage.setItem(storageKeyData, JSON.stringify(numberData)); } catch(e) {}
+        persistNumberData();
         
         updateDisplaysForCurrentNumber();
         recalcAll();
@@ -763,7 +774,7 @@
         updateDisplay(focusedInputId, val);
         recalcAll();
         
-        try { localStorage.setItem(storageKeyData, JSON.stringify(numberData)); } catch(e) {}
+        persistNumberData();
     }
 
     function updateDisplay(id, val) {
@@ -916,11 +927,9 @@
 
         const prevHistories = histories.slice();
 
-        // 未ロックは最大36セット。古い未ロックから消して空きを作る（保存したばかりの分は消さない）
-        while (histories.filter(h => !h.locked).length + 1 > 36) {
-            const idx = histories.findIndex(h => !h.locked);
-            if (idx === -1) break;
-            histories.splice(idx, 1);
+        // 履歴は最大36セット。古いものから消して空きを作る（保存したばかりの分は消さない）
+        while (histories.length + 1 > 36) {
+            histories.shift();
         }
 
         const now = new Date();
@@ -939,8 +948,7 @@
                 };
             }),
             date: `${now.getMonth() + 1}/${now.getDate()}`,
-            time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            locked: false
+            time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         });
 
         if (!persistHistories()) {
@@ -953,18 +961,6 @@
         renderHistory();
         showToast(`番号${currentNumber} を保存しました`);
         isOverwriteMode = true;
-    }
-
-    function toggleLock(id) {
-        const h = histories.find(x => x.id === id);
-        if (h) {
-            h.locked = !h.locked;
-            if (!persistHistories()) {
-                h.locked = !h.locked;
-                showToast("保存できませんでした");
-            }
-            renderHistory();
-        }
     }
 
     function deleteHistoryItem(id) {
@@ -1005,18 +1001,15 @@
         
         filtered.forEach(h => {
             const div = document.createElement('div');
-            div.className = `history-item ${h.locked ? 'is-locked' : ''}`;
+            div.className = 'history-item';
             div.innerHTML = `
-                <button onclick="toggleLock(${h.id})" class="p-2 ${h.locked ? 'text-orange-500' : 'text-zinc-600'}">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                </button>
                 <div class="flex-1">
                     ${h.kind === 'set' ? `
                     <div class="history-set-head">
                         番号<span class="text-orange-500">${escapeHtml(h.num)}</span>
                         <span class="text-xs text-zinc-500">${escapeHtml([h.date, h.time].filter(Boolean).join(' '))}</span>
                     </div>
-                    ${(Array.isArray(h.items) ? h.items : []).map(it => `
+                    ${(Array.isArray(h.items) ? h.items.filter(it => it && typeof it === 'object') : []).map(it => `
                     <div class="history-set-line">
                         <span class="history-set-type">${escapeHtml(it.typeLabel)}</span>
                         ${it.inputStr
@@ -1031,28 +1024,25 @@
                     <div class="text-xl font-bold">${h.result ? escapeHtml(h.result) : '&nbsp;'}</div>
                     `}
                 </div>
-                ${!h.locked ? `
                 <button onclick="deleteHistoryItem(${h.id})" class="p-2 text-zinc-500">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
                         <line x1="6" y1="6" x2="18" y2="18"></line>
                     </svg>
                 </button>
-                ` : '<div class="p-2 w-[36px]"></div>'}
             `;
             list.appendChild(div);
         });
     }
 
     function clearHistory() {
-        const deletable = histories.filter(h => !h.locked).length;
-        if (deletable === 0) {
+        if (histories.length === 0) {
             showToast("削除できる履歴がありません");
             return;
         }
-        if (!confirm(`未ロックの履歴${deletable}件をすべて削除しますか？`)) return;
+        if (!confirm(`履歴${histories.length}件をすべて削除しますか？`)) return;
         const prevHistories = histories;
-        histories = histories.filter(h => h.locked);
+        histories = [];
         if (!persistHistories()) {
             histories = prevHistories;
             showToast("削除できませんでした");
