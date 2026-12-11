@@ -307,6 +307,12 @@
             display: flex; align-items: center; gap: 12px;
         }
         .history-item.is-locked { border: 1px solid var(--ios-orange); border-radius: 8px; margin-bottom: 4px; }
+        .history-set-head { font-size: 15px; font-weight: 700; color: var(--ios-silver); margin-bottom: 2px; }
+        .history-set-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 1px 0; }
+        .history-set-type { font-size: 13px; font-weight: 700; color: var(--label-gray); white-space: nowrap; }
+        .history-set-input { font-size: 13px; color: var(--ios-silver); flex: 1; }
+        .history-set-result { font-size: 18px; font-weight: 700; color: #ffffff; white-space: nowrap; }
+        .history-set-empty { font-size: 13px; color: #52525b; }
 
         #toast {
             position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -889,45 +895,52 @@
         resEl.innerText = formatNum(res);
     }
 
+    // 全タブで1セット。保存は番号ごとに縦・横・ドレン下をまとめて1件にする
     function saveHistory() {
         recalcAll();
 
-        const prevHistories = histories.slice();
         const tabs = [
-            { mode: '90', label: '芯-柱', mainId: 'elbow-input-90', resultId: 'elbow-result-val' },
-            { mode: 'elbow-plus', label: '芯-柱', mainId: 'elbow-plus-input', resultId: 'elbow-plus-result-val' },
-            { mode: 'cheese', label: 'ドレン下', mainId: 'cheese-input', resultId: 'cheese-result-val' }
-        ].filter(t => {
+            { mode: '90', typeLabel: '縦エルボ', label: '芯-柱', mainId: 'elbow-input-90', resultId: 'elbow-result-val' },
+            { mode: 'elbow-plus', typeLabel: '横エルボ', label: '芯-柱', mainId: 'elbow-plus-input', resultId: 'elbow-plus-result-val' },
+            { mode: 'cheese', typeLabel: 'ドレン下', label: 'ドレン下', mainId: 'cheese-input', resultId: 'cheese-result-val' }
+        ];
+
+        const hasAny = tabs.some(t => {
             const c = numberData[currentNumber][t.mainId];
             return c && c !== '0';
         });
-
-        if (tabs.length === 0) {
+        if (!hasAny) {
             showToast("入力がありません");
             return;
         }
 
-        // 未ロックは最大36件。古い未ロックから消して空きを作る（保存したばかりの分は消さない）
-        while (histories.filter(h => !h.locked).length + tabs.length > 36) {
+        const prevHistories = histories.slice();
+
+        // 未ロックは最大36セット。古い未ロックから消して空きを作る（保存したばかりの分は消さない）
+        while (histories.filter(h => !h.locked).length + 1 > 36) {
             const idx = histories.findIndex(h => !h.locked);
             if (idx === -1) break;
             histories.splice(idx, 1);
         }
 
         const now = new Date();
-        const dateStr = `${now.getMonth() + 1}/${now.getDate()}`;
-        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        tabs.forEach(t => {
-            histories.push({
-                id: makeHistoryId(),
-                mode: t.mode,
-                num: currentNumber,
-                inputStr: `${t.label}:${formatNum(numberData[currentNumber][t.mainId])}`,
-                result: document.getElementById(t.resultId).innerText,
-                date: dateStr,
-                time: timeStr,
-                locked: false
-            });
+        histories.push({
+            id: makeHistoryId(),
+            kind: 'set',
+            num: currentNumber,
+            items: tabs.map(t => {
+                const c = numberData[currentNumber][t.mainId];
+                const hasVal = c && c !== '0';
+                return {
+                    mode: t.mode,
+                    typeLabel: t.typeLabel,
+                    inputStr: hasVal ? `${t.label}:${formatNum(c)}` : '',
+                    result: hasVal ? document.getElementById(t.resultId).innerText : ''
+                };
+            }),
+            date: `${now.getMonth() + 1}/${now.getDate()}`,
+            time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            locked: false
         });
 
         if (!persistHistories()) {
@@ -938,7 +951,7 @@
         }
 
         renderHistory();
-        showToast(`保存しました（${tabs.length}件）`);
+        showToast(`番号${currentNumber} を保存しました`);
         isOverwriteMode = true;
     }
 
@@ -957,7 +970,10 @@
     function deleteHistoryItem(id) {
         const item = histories.find(h => h.id === id);
         if (!item) return;
-        if (!confirm(`履歴を削除しますか？\n番号${item.num} / ${item.inputStr} 切寸法${item.result || ''}mm`)) return;
+        const desc = item.kind === 'set'
+            ? `番号${item.num} のセット（縦・横・ドレン下）`
+            : `番号${item.num} / ${item.inputStr} 切寸法${item.result || ''}mm`;
+        if (!confirm(`履歴を削除しますか？\n${desc}`)) return;
         const prevHistories = histories;
         histories = histories.filter(h => h.id !== id);
         if (!persistHistories()) {
@@ -980,7 +996,8 @@
         if (!list) return;
         
         list.innerHTML = "";
-        const filtered = histories.filter(h => h.mode === currentTab).reverse();
+        // 履歴は全タブ共通表示
+        const filtered = histories.slice().reverse();
         if (!filtered.length) { 
             list.innerHTML = '<div class="text-center py-8 text-zinc-800 text-xs font-bold">履歴なし</div>'; 
             return; 
@@ -994,11 +1011,25 @@
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                 </button>
                 <div class="flex-1">
+                    ${h.kind === 'set' ? `
+                    <div class="history-set-head">
+                        番号<span class="text-orange-500">${escapeHtml(h.num)}</span>
+                        <span class="text-xs text-zinc-500">${escapeHtml([h.date, h.time].filter(Boolean).join(' '))}</span>
+                    </div>
+                    ${(Array.isArray(h.items) ? h.items : []).map(it => `
+                    <div class="history-set-line">
+                        <span class="history-set-type">${escapeHtml(it.typeLabel)}</span>
+                        ${it.inputStr
+                            ? `<span class="history-set-input">${escapeHtml(it.inputStr)}</span><span class="history-set-result">${escapeHtml(it.result)}<span class="text-xs text-zinc-500"> mm</span></span>`
+                            : '<span class="history-set-empty">未入力</span>'}
+                    </div>`).join('')}
+                    ` : `
                     <div class="text-[15px] font-bold text-[var(--ios-silver)] mb-0.5">
                         <span class="text-orange-500">${escapeHtml(h.num)}</span> / ${escapeHtml(h.inputStr)}
                         <span class="text-xs text-zinc-500">${escapeHtml([h.date, h.time].filter(Boolean).join(' '))}</span>
                     </div>
                     <div class="text-xl font-bold">${h.result ? escapeHtml(h.result) : '&nbsp;'}</div>
+                    `}
                 </div>
                 ${!h.locked ? `
                 <button onclick="deleteHistoryItem(${h.id})" class="p-2 text-zinc-500">
@@ -1014,14 +1045,14 @@
     }
 
     function clearHistory() {
-        const deletable = histories.filter(h => !h.locked && h.mode === currentTab).length;
+        const deletable = histories.filter(h => !h.locked).length;
         if (deletable === 0) {
             showToast("削除できる履歴がありません");
             return;
         }
-        if (!confirm(`このタブの未ロック履歴${deletable}件を削除しますか？`)) return;
+        if (!confirm(`未ロックの履歴${deletable}件をすべて削除しますか？`)) return;
         const prevHistories = histories;
-        histories = histories.filter(h => h.locked || h.mode !== currentTab);
+        histories = histories.filter(h => h.locked);
         if (!persistHistories()) {
             histories = prevHistories;
             showToast("削除できませんでした");
