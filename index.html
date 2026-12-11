@@ -240,7 +240,8 @@
             color: #ffffff !important;
         }
         .calc-cell.small-cell select.input-value {
-            font-size: 24px;
+            font-size: 17px;
+            font-weight: 700;
             color: #ffffff !important;
         }
 
@@ -252,25 +253,25 @@
         .keypad-container {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 1px;
-            background: var(--ios-border);
-            margin: 0 12px 12px;
-            border-radius: 0 0 16px 16px;
-            overflow: hidden;
-            border: 1px solid var(--ios-border);
+            gap: 8px;
+            margin: 12px;
         }
 
         .key-btn {
-            background: #1c1c1e;
+            background: #2c2c2e;
             color: white;
             height: 58px;
             font-size: 24px;
+            font-weight: 600;
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: background 0.1s;
+            border: none;
+            border-radius: 14px;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08);
+            transition: background 0.1s, transform 0.05s;
         }
-        .key-btn:active { background: #333; }
+        .key-btn:active { background: #48484a; transform: scale(0.97); }
         .key-btn.orange { background: var(--ios-orange); font-weight: 700; }
         .key-btn.gray { background: #2c2c2e; color: var(--label-gray); font-size: 18px; font-weight: 600; }
         .key-btn.key-clear { background: #4a4a4f; color: #ffffff; font-size: 18px; font-weight: 700; }
@@ -687,6 +688,41 @@
         }
     }
 
+    // 番号ごとの標準寸法（縦エルボの柱寸+足／横エルボの柱寸法）
+    function standardDims(num) {
+        const n = parseInt(num, 10);
+        if ((n >= 1 && n <= 13) || n === 20) return { vertical: '340', horizontal: '200' };
+        if (n >= 14 && n <= 19) return { vertical: '390', horizontal: '250' };
+        return null; // 21・22番は未指定（自動入力しない）
+    }
+
+    function setupNumberOptions() {
+        ['elbow-size', 'elbow-plus-size', 'cheese-size'].forEach(id => {
+            const sel = document.getElementById(id);
+            if (!sel) return;
+            const current = sel.value || currentNumber;
+            sel.innerHTML = '';
+            for (let i = 1; i <= 22; i++) {
+                const dims = standardDims(i);
+                const opt = document.createElement('option');
+                opt.value = String(i);
+                opt.textContent = dims
+                    ? `${i}番=縦${dims.vertical} 横${dims.horizontal}`
+                    : `${i}番`;
+                sel.appendChild(opt);
+            }
+            sel.value = current;
+        });
+    }
+
+    // 番号の標準寸法を縦・横タブへ自動入力する
+    function applyStandardDims(num) {
+        const dims = standardDims(num);
+        if (!dims) return;
+        numberData[num]['elbow-plus-90'] = dims.vertical;
+        numberData[num]['elbow-plus-extra'] = dims.horizontal;
+    }
+
     let inputSaveWarned = false;
     function persistNumberData() {
         try {
@@ -709,12 +745,16 @@
         document.getElementById('cheese-size').value = newNum;
         
         // 未入力の補助フィールドを引き継ぐ
-        const fieldsToInherit = ['elbow-plus-90', 'elbow-plus-extra'];
-        fieldsToInherit.forEach(field => {
-            if (numberData[newNum][field] === '') {
-                numberData[newNum][field] = numberData[oldNum][field];
-            }
-        });
+        if (standardDims(newNum)) {
+            applyStandardDims(newNum);
+        } else {
+            const fieldsToInherit = ['elbow-plus-90', 'elbow-plus-extra'];
+            fieldsToInherit.forEach(field => {
+                if (numberData[newNum][field] === '') {
+                    numberData[newNum][field] = numberData[oldNum][field];
+                }
+            });
+        }
         numberData[newNum]['cheese-plus'] = commonCheesePlus;
         
         persistNumberData();
@@ -1087,6 +1127,8 @@
 
     window.addEventListener('load', () => {
         renderKeypad();
+        setupNumberOptions();
+        applyStandardDims(currentNumber);
         ['elbow-size', 'elbow-plus-size', 'cheese-size'].forEach(id => {
             const sel = document.getElementById(id);
             if (sel) sel.value = currentNumber;
