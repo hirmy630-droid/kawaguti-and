@@ -279,6 +279,42 @@
         .key-btn.gray { background: #2c2c2e; color: var(--label-gray); font-size: 18px; font-weight: 600; }
         .key-btn.key-clear { background: #4a4a4f; color: #ffffff; font-size: 18px; font-weight: 700; }
         
+        .number-cell { cursor: pointer; }
+        .number-display { font-size: 20px; font-weight: 700; color: #ffffff; text-align: right; flex: 1; }
+        .number-panel-backdrop {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 499;
+        }
+        .number-panel {
+            position: fixed;
+            left: 12px; right: 12px;
+            top: calc(env(safe-area-inset-top) + 140px);
+            max-height: 68vh;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            background: #1c1c1e;
+            border: 1px solid #3a3a3c;
+            border-radius: 16px;
+            box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+            z-index: 500;
+            padding: 6px;
+        }
+        .number-option {
+            display: flex; align-items: center; justify-content: space-between;
+            width: 100%;
+            padding: 13px 14px;
+            background: transparent;
+            border: none;
+            border-radius: 10px;
+            color: #ffffff;
+            font-size: 17px;
+            font-weight: 600;
+            text-align: left;
+            white-space: nowrap;
+        }
+        .number-option:active { background: #333336; }
+        .number-option.selected { background: rgba(255,159,10,0.18); color: var(--ios-orange); }
+        .number-option .check { font-weight: 800; }
+
         .save-btn-standalone-wrap { margin: 0 12px 12px; }
         .save-btn-standalone {
             width: 100%;
@@ -432,6 +468,9 @@
 
 <div id="toast">コピーしました</div>
 
+<div id="number-panel-backdrop" class="number-panel-backdrop hidden" onclick="closeNumberPanel()"></div>
+<div id="number-panel" class="number-panel hidden"></div>
+
 <div id="swipe-container">
     <div class="main-container">
         <div class="app-header">
@@ -459,10 +498,9 @@
             </div>
 
             <div class="cell-grid">
-                <div class="calc-cell small-cell">
-                    <select id="elbow-size" class="input-value" onchange="syncAndCalc(this.value)">
-                        <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option><option value="21">21</option><option value="22">22</option>
-                    </select>
+                <div class="calc-cell small-cell number-cell" onclick="toggleNumberPanel()">
+                    <span class="input-label-left">番号</span>
+                    <span class="number-display" id="elbow-size">1番 ▼</span>
                 </div>
                 <div class="calc-cell small-cell" style="background: #0d0d0f;">
                     <span class="input-label-left">重寸法</span>
@@ -489,10 +527,9 @@
             </div>
 
             <div class="cell-grid">
-                <div class="calc-cell small-cell">
-                    <select id="elbow-plus-size" class="input-value" onchange="syncAndCalc(this.value)">
-                        <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option><option value="21">21</option><option value="22">22</option>
-                    </select>
+                <div class="calc-cell small-cell number-cell" onclick="toggleNumberPanel()">
+                    <span class="input-label-left">番号</span>
+                    <span class="number-display" id="elbow-plus-size">1番 ▼</span>
                 </div>
                 <div class="calc-cell small-cell" style="background: #0d0d0f;">
                     <span class="input-label-left">重寸法</span>
@@ -519,10 +556,9 @@
             </div>
 
             <div class="cell-grid">
-                <div class="calc-cell small-cell">
-                    <select id="cheese-size" class="input-value" onchange="syncAndCalc(this.value)">
-                        <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option><option value="21">21</option><option value="22">22</option>
-                    </select>
+                <div class="calc-cell small-cell number-cell" onclick="toggleNumberPanel()">
+                    <span class="input-label-left">番号</span>
+                    <span class="number-display" id="cheese-size">1番 ▼</span>
                 </div>
                 <div class="calc-cell small-cell" style="background: #0d0d0f;">
                     <span class="input-label-left">−</span>
@@ -697,22 +733,49 @@
     }
 
     function setupNumberOptions() {
+        const panel = document.getElementById('number-panel');
+        if (!panel) return;
+        panel.innerHTML = '';
+        for (let i = 1; i <= 22; i++) {
+            const dims = standardDims(i);
+            const btn = document.createElement('button');
+            btn.className = 'number-option' + (String(i) === currentNumber ? ' selected' : '');
+            btn.innerHTML = `<span>${dims ? `${i}番=縦${dims.vertical} 横${dims.horizontal}` : `${i}番`}</span>`
+                + (String(i) === currentNumber ? '<span class="check">✓</span>' : '');
+            btn.onclick = () => chooseNumber(String(i));
+            panel.appendChild(btn);
+        }
+        updateNumberDisplays();
+    }
+
+    function updateNumberDisplays() {
         ['elbow-size', 'elbow-plus-size', 'cheese-size'].forEach(id => {
-            const sel = document.getElementById(id);
-            if (!sel) return;
-            const current = sel.value || currentNumber;
-            sel.innerHTML = '';
-            for (let i = 1; i <= 22; i++) {
-                const dims = standardDims(i);
-                const opt = document.createElement('option');
-                opt.value = String(i);
-                opt.textContent = dims
-                    ? `${i}番=縦${dims.vertical} 横${dims.horizontal}`
-                    : `${i}番`;
-                sel.appendChild(opt);
-            }
-            sel.value = current;
+            const el = document.getElementById(id);
+            if (el) el.textContent = `${currentNumber}番 ▼`;
         });
+    }
+
+    function toggleNumberPanel() {
+        const panel = document.getElementById('number-panel');
+        if (panel && panel.classList.contains('hidden')) {
+            setupNumberOptions();
+            panel.classList.remove('hidden');
+            document.getElementById('number-panel-backdrop').classList.remove('hidden');
+        } else {
+            closeNumberPanel();
+        }
+    }
+
+    function closeNumberPanel() {
+        const panel = document.getElementById('number-panel');
+        if (panel) panel.classList.add('hidden');
+        const backdrop = document.getElementById('number-panel-backdrop');
+        if (backdrop) backdrop.classList.add('hidden');
+    }
+
+    function chooseNumber(num) {
+        closeNumberPanel();
+        syncAndCalc(num);
     }
 
     // 番号の標準寸法を縦・横タブへ自動入力する
@@ -740,9 +803,7 @@
         currentNumber = newNum;
         try { localStorage.setItem(lastNumberKey, newNum); } catch(e) {}
         
-        document.getElementById('elbow-size').value = newNum;
-        document.getElementById('elbow-plus-size').value = newNum;
-        document.getElementById('cheese-size').value = newNum;
+        updateNumberDisplays();
         
         // 未入力の補助フィールドを引き継ぐ
         if (standardDims(newNum)) {
@@ -1129,10 +1190,6 @@
         renderKeypad();
         setupNumberOptions();
         applyStandardDims(currentNumber);
-        ['elbow-size', 'elbow-plus-size', 'cheese-size'].forEach(id => {
-            const sel = document.getElementById(id);
-            if (sel) sel.value = currentNumber;
-        });
         let lastTab = null;
         try { lastTab = localStorage.getItem(lastTabKey); } catch(e) {}
 
